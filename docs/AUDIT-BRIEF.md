@@ -1,5 +1,9 @@
 # TestExplain — Milestone Audit Brief
 
+> **Historical snapshot, not current status.** The counts and pending-task lists
+> below predate completion of M2 and implementation of M3. For current progress
+> use [README](../README.md) and [M3 validation notes](milestones/M3.md).
+
 **Purpose:** Give an LLM judge enough context to audit progress, quality, and scope discipline.
 
 **Repo:** TestExplain (formerly TestLens), branch `main`.

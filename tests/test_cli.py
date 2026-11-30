@@ -11,6 +11,13 @@ FIXTURE = Path(__file__).parent / "fixtures" / "sample_report.json"
 runner = CliRunner()
 
 
+def test_m3_command_group_lists_extract_predict_and_score():
+    result = runner.invoke(app, ["m3", "--help"])
+    assert result.exit_code == 0
+    for command in ("extract", "predict", "score"):
+        assert command in result.stdout
+
+
 def test_m3_score_prints_offline_json_scorecard(tmp_path, monkeypatch):
     def forbidden_gateway(*args, **kwargs):
         raise AssertionError("Offline scoring must not create a gateway")

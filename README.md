@@ -4,7 +4,9 @@
 
 testExplain is an AI-native test-failure triage platform. It ingests Playwright reports and uses an LLM to explain, in plain English, why each test failed and what to check first. It's built milestone-by-milestone as a learning-grade, framework-free AI engineering project.
 
-**Status:** Milestone 0 established the walking skeleton. Milestone 1 adds structured, validated LLM output with corrective retries. Milestone 2 now builds multi-source, redacted evidence before prompt composition.
+**Status:** M0–M2 are implemented. M3 adds guarded priority classification and a local real-data scorecard. Its code and offline workflow are implemented; the first human-reviewed, real-model viability scorecard is still pending. Passing software tests does not establish model accuracy.
+
+![Milestone progress: M0–M2 implemented; M3 code ready, real evaluation pending; M4 upcoming](docs/milestones/progress.svg)
 
 ## Milestone progress
 
@@ -53,6 +55,7 @@ Each `FailureAnalysis` now contains:
 - `evidence` as a list
 - `next_steps` as a list
 - `confidence` between `0.0` and `1.0`
+- `severity` from `1` (critical) to `5` (minor), added in M3
 
 Example CLI output:
 
@@ -108,6 +111,47 @@ M2 Tasks 1–13 now provide:
 The security boundary is deliberate: common secrets are redacted from normalized artifact evidence before that evidence is composed into a prompt. This matters because prompt content is sent to a third-party model, and the model may quote evidence in its response. Report metadata, error messages, and stack traces remain caller-supplied prompt fields and must be reviewed separately. Generic URL path segments and locator-shaped action arguments remain documented limitations because they cannot be distinguished reliably from ordinary diagnostic values without more context.
 
 The M2 workflow is documented in [Collecting Playwright Artifacts](docs/guides/collecting-artifacts.md). The guide covers native JSON reports, trace/HAR attachment paths, offline validation, ZIP bundling, API upload, and troubleshooting.
+
+## M3 - Evaluate Real Playwright Failures
+
+M3 separates category, priority, and confidence. Unsupported diagnoses must
+abstain as `unknown` with severity 5; supported categories require nonblank
+evidence. A pure ranker orders supported analyses by priority, then confidence,
+with stable ties and `unknown` last among priority-5 results. Ranking is a
+library helper, not a change to the CLI/API's existing attempt order.
+
+1. In `qa-platform-frontend`, retain CTRF and configure Playwright's native JSON
+   reporter to write `test-results/playwright-report.json` in CI.
+2. Extract review records (offline):
+   ```bash
+   uv run testexplain m3 extract /path/to/playwright-report.json --output .local/m3/qa-platform-frontend/review.json
+   ```
+3. Review **every field**, including IDs, titles, and file paths. Remove sensitive
+   values, skip unsafe or duplicate cases, and provide `expected_category`,
+   `expected_severity`, `expected_unknown`, and `label_rationale` for every
+   retained case. Expected answers must come from a human, not an LLM. Retries
+   of the same incident do not increase the distinct-incident count.
+4. Set `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL`, then deliberately call
+   the real gateway:
+   ```bash
+   uv run testexplain m3 predict .local/m3/qa-platform-frontend/review.json --output .local/m3/qa-platform-frontend/predictions.json
+   ```
+   `--fake` is available only for offline workflow checks, not accuracy claims.
+5. Score with no network call:
+   ```bash
+   make m3-score REVIEWS=.local/m3/qa-platform-frontend/review.json PREDICTIONS=.local/m3/qa-platform-frontend/predictions.json
+   ```
+
+The JSON scorecard reports category accuracy, macro-F1 across all eight
+categories, per-category precision/recall/F1, a confusion matrix, majority-class
+baseline, unknown rate, severity MAE, and low/medium/high confidence diagnostics.
+Target 30 distinct incidents; smaller sets are explicitly preliminary.
+
+`.local/` is Git-ignored. Never commit raw reports, review records, labels,
+predictions, or credentials. Extraction does **not** sanitize raw report fields;
+review them before third-party transmission. This is evaluation, not fine-tuning.
+CI logs are not accepted in M3; they require a future dedicated source adapter.
+See [M3 learning notes and validation status](docs/milestones/M3.md).
 
 ## Gateway design
 
@@ -308,6 +352,6 @@ docs/milestones/              # per-milestone learning notes
 
 ## Roadmap
 
-M0 walking skeleton (done) → **M1 structured outputs (done)** → **M2 multi-source context and safe artifact workflow (done)** → M3 categorization → **M4 eval harness** → embeddings/vector DB → RAG → flaky detection → debugging agent → Slack → MCP server → multi-agent → production hardening.
+M0 walking skeleton (done) → **M1 structured outputs (done)** → **M2 multi-source context and safe artifact workflow (done)** → **M3 classification (code ready; real viability pending)** → **M4 broader eval harness** → embeddings/vector DB → RAG → flaky detection → debugging agent → Slack → MCP server → multi-agent → production hardening.
 
 The eval harness (M4) is the centerpiece: rigorous, testable evaluation of a non-deterministic system — the SDET-to-AI-engineer bridge.

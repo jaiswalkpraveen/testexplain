@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="330" viewBox="0 0 1080 330" role="img" aria-labelledby="title description">
+  <title id="title">testExplain milestone progress</title>
+  <desc id="description">M0, M1 and M2 implemented. M3 code and offline workflow ready; real human-reviewed model evaluation pending. M4 and later milestones upcoming. Software verification does not prove model accuracy.</desc>
+  <rect width="1080" height="330" rx="20" fill="#101827"/>
+  <g font-family="system-ui, sans-serif">
+    <text x="36" y="48" fill="#f8fafc" font-size="25" font-weight="700">testExplain · evidence before confidence</text>
+    <text x="36" y="77" fill="#aebed0" font-size="15">Implementation progress ≠ measured model usefulness</text>
+    <path d="M136 156 H945" stroke="#475569" stroke-width="4"/>
+    <g fill="#123c38" stroke="#45d8ad" stroke-width="2">
+      <rect x="36" y="111" width="180" height="92" rx="12"/>
+      <rect x="237" y="111" width="180" height="92" rx="12"/>
+      <rect x="438" y="111" width="180" height="92" rx="12"/>
+    </g>
+    <rect x="639" y="111" width="204" height="92" rx="12" fill="#40311c" stroke="#fbbf24" stroke-width="2"/>
+    <rect x="864" y="111" width="180" height="92" rx="12" fill="#1e293b" stroke="#64748b" stroke-width="2"/>
+    <g fill="#f8fafc" font-size="19" font-weight="700" text-anchor="middle">
+      <text x="126" y="141">M0 · Skeleton</text>
+      <text x="327" y="141">M1 · Structure</text>
+      <text x="528" y="141">M2 · Evidence</text>
+      <text x="741" y="141">M3 · Classification</text>
+      <text x="954" y="141">M4+ · Evaluation</text>
+    </g>
+    <g font-size="14" text-anchor="middle">
+      <text x="126" y="176" fill="#76edcc">IMPLEMENTED</text>
+      <text x="327" y="176" fill="#76edcc">IMPLEMENTED</text>
+      <text x="528" y="176" fill="#76edcc">IMPLEMENTED</text>
+      <text x="741" y="171" fill="#fcd876">CODE READY</text>
+      <text x="741" y="190" fill="#fcd876">REAL SCORE PENDING</text>
+      <text x="954" y="176" fill="#aebed0">UPCOMING</text>
+    </g>
+    <rect x="36" y="230" width="1008" height="71" rx="10" fill="#1e293b"/>
+    <text x="54" y="258" fill="#e2e8f0" font-size="16" font-weight="600">Remaining acceptance gate</text>
+    <text x="54" y="283" fill="#cbd5e1" font-size="15">Real failures → human sanitization + labels → deliberate real-model prediction → offline score vs baseline</text>
+  </g>
+</svg>
