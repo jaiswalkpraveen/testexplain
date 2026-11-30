@@ -1,14 +1,74 @@
 # testExplain
 
-> Most test reports tell you **what** failed. testExplain tells you **why** — and (soon) proves its answers are right.
+> **Goal: turn a failed Playwright run into an evidence-backed diagnosis and a clear next action—then measure whether that diagnosis is right.**
 
-testExplain is an AI-native test-failure triage platform. It ingests Playwright reports and uses an LLM to explain, in plain English, why each test failed and what to check first. It's built milestone-by-milestone as a learning-grade, framework-free AI engineering project.
+An AI-assisted triage tool for QA engineers, built milestone-by-milestone with plain Python, validated outputs, and swappable LLM providers.
 
-**Status:** M0–M2 are implemented. M3 adds guarded priority classification and a local real-data scorecard. Its code and offline workflow are implemented; the first human-reviewed, real-model viability scorecard is still pending. Passing software tests does not establish model accuracy.
+[Try the demo](https://testexplain.onrender.com) · [Quick start](#quick-start) · [Evaluate failures](#m3---evaluate-real-playwright-failures) · [Artifact guide](docs/guides/collecting-artifacts.md)
+
+## Where we are → where we are going
 
 ![Milestone progress: M0–M2 implemented; M3 code ready, real evaluation pending; M4 upcoming](docs/milestones/progress.svg)
 
-## Milestone progress
+| Stage | Outcome | Status |
+| --- | --- | --- |
+| [M0](docs/milestones/M0.md) | Report → explanation through CLI/API | ✅ Implemented |
+| [M1](docs/milestones/M1.md) | Structured JSON, validation, corrective retries | ✅ Implemented |
+| [M2](docs/milestones/M2.md) | Attempt-aware trace/HAR evidence, redaction, safe bundles | ✅ Implemented |
+| [M3](docs/milestones/M3.md) | Guarded classification + offline scorecard | 🟡 Code ready; real viability pending |
+| M4 | Broader evaluation harness and LLM-as-judge | ⏳ Next milestone |
+
+### Current goal: prove useful triage on real failures
+
+| Next action | Evidence required to close M3 |
+| --- | --- |
+| Collect normal-run native Playwright reports | Distinct real incidents, not synthetic failures or duplicate retries |
+| Human sanitization and labelling | Reviewed category, priority, unknown flag, and rationale per retained case |
+| Real-model prediction → offline scoring | Recorded model, prompt version, incident count, metrics, and inspected mistakes |
+| Compare with always guessing the majority category | Publish the actual result—even if it does not beat the baseline |
+
+**Target: 30 distinct incidents; smaller datasets are preliminary.** No
+human-labelled real dataset or real-model scorecard is available yet. Passing
+software tests does **not** establish model accuracy. The demo can lag the
+repository; reachability is not proof that the latest code is deployed.
+
+## How it works
+
+```mermaid
+flowchart TD
+    A["Native Playwright JSON / bundle ZIP"] --> B["Safe reader + failed-attempt parser"]
+    B --> C["Correlated report, trace and HAR evidence"]
+    C --> D["Normalize → redact → deduplicate → budget"]
+    D --> E["Prompt + swappable LLM gateway"]
+    E --> F{"Schema and guardrails valid?"}
+    F -->|Yes| G["Diagnosis + evidence + next steps"]
+    F -->|No| H["Corrective retry: up to 3 total calls"]
+    H --> E
+    H -->|Exhausted| I["Explicit error; no partial verdict"]
+    G --> J["CLI / HTTP API / demo portal"]
+```
+
+### What a verdict tells you
+
+| Question | Validated field |
+| --- | --- |
+| Which test, and what likely happened? | `test_title`, `summary` |
+| What kind of failure? | `suspected_category` from eight fixed categories |
+| How urgent, if the diagnosis is correct? | `severity`: **1 critical → 5 minor** |
+| How strong is the supporting evidence? | `confidence`: **0.0 → 1.0** |
+| Why believe it, and what next? | `evidence`, `next_steps` |
+
+**Guardrail:** unsupported diagnoses must use `unknown` with severity 5.
+Supported categories require nonblank evidence. Schema validity does not
+guarantee the diagnosis is true.
+
+> **Privacy boundary:** normalized artifact evidence is redacted, but raw report
+> metadata, error messages, and stacks still require human review before model
+> transmission. Generic URL path segments and locator arguments remain known
+> redaction limitations.
+
+<details>
+<summary><strong>Milestone history and implementation detail (M0–M2)</strong></summary>
 
 ### M0 — Walking skeleton
 
@@ -112,7 +172,20 @@ The security boundary is deliberate: common secrets are redacted from normalized
 
 The M2 workflow is documented in [Collecting Playwright Artifacts](docs/guides/collecting-artifacts.md). The guide covers native JSON reports, trace/HAR attachment paths, offline validation, ZIP bundling, API upload, and troubleshooting.
 
+</details>
+
 ## M3 - Evaluate Real Playwright Failures
+
+```mermaid
+flowchart LR
+    A["Native report"] --> B["Extract offline"]
+    B --> C["Human sanitizes + labels"]
+    C --> D["Predict with real LLM"]
+    D --> E["Score offline"]
+    E --> F["Compare baseline + inspect mistakes"]
+```
+
+This initial evaluation uses report messages/stacks, not M2 trace/HAR context.
 
 M3 separates category, priority, and confidence. Unsupported diagnoses must
 abstain as `unknown` with severity 5; supported categories require nonblank
@@ -153,7 +226,8 @@ review them before third-party transmission. This is evaluation, not fine-tuning
 CI logs are not accepted in M3; they require a future dedicated source adapter.
 See [M3 learning notes and validation status](docs/milestones/M3.md).
 
-## Gateway design
+<details>
+<summary><strong>Gateway design — provider-independent reasoning</strong></summary>
 
 All model calls go through the `Gateway` Protocol. The analysis pipeline depends only on a `generate(prompt) -> str` shape, not on a particular model provider.
 
@@ -162,6 +236,8 @@ All model calls go through the `Gateway` Protocol. The analysis pipeline depends
 - `AnthropicGateway` remains available for a direct Anthropic integration.
 
 The CLI and API currently use `OpenAICompatibleGateway` for real analysis. Changing the model, router, or endpoint requires configuration rather than changes to the core pipeline.
+
+</details>
 
 ## Quick start
 
@@ -247,6 +323,9 @@ can take roughly 30 seconds to wake.
 
 ### Deploy On Render
 
+<details>
+<summary><strong>Deployment configuration and quota guardrails</strong></summary>
+
 1. Push the desired branch and connect `jaiswalkpraveen/testexplain` in Render.
 2. Create a web service from this repository's `render.yaml` Blueprint.
 3. In Render's Environment settings, set these secrets:
@@ -270,6 +349,8 @@ Demo mode is limited to 10 requests per client per hour in the single Render
 process. It is a feedback-demo guardrail, not authentication or durable billing
 protection. The counter resets after a restart; use authentication and a shared
 store before treating it as a production quota system.
+
+</details>
 
 ### Portal Providers
 
@@ -352,6 +433,20 @@ docs/milestones/              # per-milestone learning notes
 
 ## Roadmap
 
-M0 walking skeleton (done) → **M1 structured outputs (done)** → **M2 multi-source context and safe artifact workflow (done)** → **M3 classification (code ready; real viability pending)** → **M4 broader eval harness** → embeddings/vector DB → RAG → flaky detection → debugging agent → Slack → MCP server → multi-agent → production hardening.
+```mermaid
+flowchart LR
+    A["Now: close M3 real viability"] --> B["M4: broader evaluation"]
+    B --> C["Memory + RAG"]
+    C --> D["Flaky detection + debugging agents"]
+    D --> E["Slack + MCP + multi-agent"]
+    E --> F["Production hardening"]
+```
 
 The eval harness (M4) is the centerpiece: rigorous, testable evaluation of a non-deterministic system — the SDET-to-AI-engineer bridge.
+
+### README convention going forward
+
+Keep this page visual-first: **goal → progress → pipeline → next measurable
+gate → runnable commands**. Update the milestone graphic and status table
+together, distinguish implemented code from measured model quality, and put
+detailed learning notes in `docs/milestones/` rather than growing a wall of text.
