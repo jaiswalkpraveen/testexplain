@@ -1,0 +1,75 @@
+"""Local review contracts and provider-independent classification evaluation."""
+
+from pydantic import BaseModel, Field, model_validator
+
+from testexplain.models import Category
+
+
+class ReviewRecord(BaseModel):
+    id: str = Field(min_length=1)
+    test_title: str = Field(min_length=1)
+    file: str = Field(min_length=1)
+    error_message: str
+    error_stack: str = ""
+    expected_category: Category | None = None
+    expected_severity: int | None = Field(default=None, ge=1, le=5, strict=True)
+    expected_unknown: bool | None = Field(default=None, strict=True)
+    label_rationale: str = ""
+
+    @property
+    def is_labelled(self) -> bool:
+        return all(
+            value is not None
+            for value in (
+                self.expected_category,
+                self.expected_severity,
+                self.expected_unknown,
+            )
+        ) and bool(self.label_rationale.strip())
+
+    @model_validator(mode="after")
+    def validate_expected_unknown(self) -> "ReviewRecord":
+        values = (self.expected_category, self.expected_severity, self.expected_unknown)
+        if any(value is None for value in values):
+            if any(value is not None for value in values) or self.label_rationale:
+                raise ValueError("human labels must be complete or all absent")
+            return self
+        unknown = self.expected_category == "unknown"
+        if self.expected_unknown != unknown:
+            raise ValueError("expected_unknown must match expected_category")
+        if unknown and self.expected_severity != 5:
+            raise ValueError("unknown labels must use expected_severity 5")
+        if not self.label_rationale.strip():
+            raise ValueError("label_rationale is required for labelled records")
+        return self
+
+
+class PredictionRecord(BaseModel):
+    id: str = Field(min_length=1)
+    suspected_category: Category
+    severity: int = Field(ge=1, le=5, strict=True)
+    confidence: float = Field(ge=0.0, le=1.0)
+    evidence: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_prediction_guardrails(self) -> "PredictionRecord":
+        if self.suspected_category == "unknown" and self.severity != 5:
+            raise ValueError("unknown predictions must use severity 5")
+        if self.suspected_category != "unknown" and not any(
+            s.strip() for s in self.evidence
+        ):
+            raise ValueError("non-unknown predictions require evidence")
+        return self
+
+
+def validate_matching_ids(
+    reviews: list[ReviewRecord], predictions: list[PredictionRecord]
+) -> None:
+    review_ids = [record.id for record in reviews]
+    prediction_ids = [record.id for record in predictions]
+    if len(set(review_ids)) != len(review_ids):
+        raise ValueError("Review IDs must be unique")
+    if len(set(prediction_ids)) != len(prediction_ids):
+        raise ValueError("Prediction IDs must be unique")
+    if set(review_ids) != set(prediction_ids):
+        raise ValueError("Review and prediction IDs must match exactly")
