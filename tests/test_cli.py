@@ -11,6 +11,16 @@ FIXTURE = Path(__file__).parent / "fixtures" / "sample_report.json"
 runner = CliRunner()
 
 
+def test_m3_extract_writes_unlabelled_review_queue(tmp_path):
+    report = write_report(tmp_path / "report.json", "missing.trace.zip")
+    output = tmp_path / "nested" / "review.json"
+    result = runner.invoke(app, ["m3", "extract", str(report), "--output", str(output)])
+    assert result.exit_code == 0, result.output
+    records = json.loads(output.read_text())
+    assert len(records) == 1
+    assert records[0]["expected_category"] is None
+
+
 def write_report(path: Path, attachment_path: str) -> Path:
     path.write_text(
         json.dumps(
@@ -92,7 +102,10 @@ def test_bundle_command_warns_for_missing_artifact_but_succeeds(tmp_path):
     assert result.exit_code == 0
     assert output.is_file()
     assert result.stdout == f"Bundled 0 artifacts into {output}\n"
-    assert result.stderr == "Warning: Attachment 'trace' path 'missing.zip' does not exist\n"
+    assert (
+        result.stderr
+        == "Warning: Attachment 'trace' path 'missing.zip' does not exist\n"
+    )
 
 
 def test_bundle_command_reports_missing_report_as_hard_error(tmp_path):
@@ -137,9 +150,7 @@ def test_analyze_command_accepts_bundle_with_fake_gateway(tmp_path):
     report = write_report(tmp_path / "report.json", artifact.name)
     bundle = tmp_path / "bundle.zip"
 
-    bundle_result = runner.invoke(
-        app, ["bundle", str(report), "--output", str(bundle)]
-    )
+    bundle_result = runner.invoke(app, ["bundle", str(report), "--output", str(bundle)])
     result = runner.invoke(app, ["analyze", str(bundle), "--fake"])
 
     assert bundle_result.exit_code == 0

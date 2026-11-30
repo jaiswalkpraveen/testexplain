@@ -18,12 +18,30 @@ from dotenv import load_dotenv
 from testexplain.core import analyze_report
 from testexplain.gateway import FakeGateway, OpenAICompatibleGateway
 from testexplain.ingestion.package import create_bundle
+from testexplain.evaluation import extract_review_records
 
 # Read .env from the project root into os.environ (no-op if absent),
 # so LLM_* vars work without exporting them in every shell.
 load_dotenv()
 
 app = typer.Typer()
+m3_app = typer.Typer(help="Evaluate reviewed native Playwright failures locally.")
+app.add_typer(m3_app, name="m3")
+
+
+@m3_app.command()
+def extract(report_path: str, output: Path = typer.Option(..., "--output", "-o")):
+    """Create an unlabelled local review queue; never call an LLM."""
+    try:
+        records = extract_review_records(report_path)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(
+            json.dumps([r.model_dump() for r in records], indent=2) + "\n"
+        )
+    except (OSError, ValueError) as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(f"Extracted {len(records)} review record(s) into {output}")
 
 
 @app.callback()
@@ -55,8 +73,9 @@ def analyze(report_path: str, fake: bool = False):
 
     for analysis in analyze_report(report_path, gateway):
         print(f"\n### {analysis.test_title}")
-        print(f"[{analysis.suspected_category}] "
-              f"(confidence: {analysis.confidence:.0%})")
+        print(
+            f"[{analysis.suspected_category}] (confidence: {analysis.confidence:.0%})"
+        )
         print(analysis.summary)
         if analysis.evidence:
             print("Evidence:")

@@ -1,8 +1,28 @@
 """Local review contracts and provider-independent classification evaluation."""
 
+from pathlib import Path
+
 from pydantic import BaseModel, Field, model_validator
 
 from testexplain.models import Category
+from testexplain.ingestion.playwright import parse_attempts
+from testexplain.ingestion.package import _read_native_report
+
+
+def extract_review_records(path: str | Path) -> list["ReviewRecord"]:
+    _read_native_report(Path(path))
+    return [
+        ReviewRecord(
+            id=attempt.attempt_key,
+            test_title=attempt.title_path[-1]
+            if attempt.title_path
+            else "(not reported)",
+            file=attempt.file or "(not reported)",
+            error_message=attempt.error_message,
+            error_stack=attempt.error_stack,
+        )
+        for attempt in parse_attempts(path)
+    ]
 
 
 class ReviewRecord(BaseModel):

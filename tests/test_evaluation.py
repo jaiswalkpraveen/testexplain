@@ -1,7 +1,33 @@
+import json
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
 from testexplain.evaluation import PredictionRecord, ReviewRecord, validate_matching_ids
+from testexplain.evaluation import extract_review_records
+
+
+def test_extract_review_records_returns_every_unexpected_attempt(tmp_path):
+    data = json.loads(
+        (Path(__file__).parent / "fixtures" / "sample_report.json").read_text()
+    )
+    data.update(config={}, errors=[], stats={})
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps(data))
+    records = extract_review_records(report)
+    assert len(records) == 1
+    assert records[0].test_title == "user sees dashboard after login"
+    assert len({r.id for r in records}) == 1
+    assert all(not r.is_labelled and r.label_rationale == "" for r in records)
+
+
+@pytest.mark.parametrize("content", ["{}", '{"results": {}}', "not json"])
+def test_extract_review_records_rejects_non_native_report(tmp_path, content):
+    report = tmp_path / "report.json"
+    report.write_text(content)
+    with pytest.raises(ValueError, match="native Playwright"):
+        extract_review_records(report)
 
 
 def review_record(record_id="case-1", **changes):
