@@ -153,6 +153,14 @@ def test_generate_analysis_recovers_after_one_bad_reply():
     assert len(gateway.calls) == 2
 
 
+@pytest.mark.parametrize("reply", ["[]", "null", '"text"', "42", "true"])
+def test_generate_analysis_repairs_non_object_json(reply):
+    gateway = FakeGateway(responses=[reply, VALID_JSON_REPLY])
+    analysis = generate_analysis(gateway, "the prompt", test_title="t")
+    assert analysis.suspected_category == "api outage"
+    assert len(gateway.calls) == 2
+
+
 def test_generate_analysis_repair_prompt_mentions_the_error():
     gateway = FakeGateway(responses=["not json at all", VALID_JSON_REPLY])
 

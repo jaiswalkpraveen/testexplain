@@ -11,11 +11,36 @@ FIXTURE = Path(__file__).parent / "fixtures" / "sample_report.json"
 runner = CliRunner()
 
 
+def test_m3_extract_does_not_overwrite_existing_review(tmp_path):
+    report = write_report(tmp_path / "report.json", "missing.zip")
+    output = tmp_path / "review.json"
+    output.write_text("human reviewed work")
+    result = runner.invoke(app, ["m3", "extract", str(report), "-o", str(output)])
+    assert result.exit_code == 1
+    assert "already exists" in result.output
+    assert output.read_text() == "human reviewed work"
+
+
 def test_m3_command_group_lists_extract_predict_and_score():
     result = runner.invoke(app, ["m3", "--help"])
     assert result.exit_code == 0
     for command in ("extract", "predict", "score"):
         assert command in result.stdout
+
+
+def test_m3_predict_rejects_existing_output_before_gateway(tmp_path, monkeypatch):
+    def forbidden_gateway():
+        raise AssertionError("Must not construct a gateway for an existing output")
+
+    monkeypatch.setattr("testexplain.cli.OpenAICompatibleGateway", forbidden_gateway)
+    review = tmp_path / "review.json"
+    review.write_text("[]")
+    output = tmp_path / "predictions.json"
+    output.write_text("saved predictions")
+    result = runner.invoke(app, ["m3", "predict", str(review), "-o", str(output)])
+    assert result.exit_code == 1
+    assert "already exists" in result.output
+    assert output.read_text() == "saved predictions"
 
 
 def test_m3_score_prints_offline_json_scorecard(tmp_path, monkeypatch):

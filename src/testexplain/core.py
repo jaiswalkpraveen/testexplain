@@ -162,6 +162,8 @@ def parse_analysis(raw: str, test_title: str) -> FailureAnalysis:
     except json.JSONDecodeError as exc:
         raise ValueError(f"LLM reply is not valid JSON: {exc}") from exc
 
+    if not isinstance(data, dict):
+        raise ValueError("LLM reply must be a JSON object")
     data["test_title"] = test_title
 
     try:

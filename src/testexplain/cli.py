@@ -70,13 +70,16 @@ def predict(
 ):
     """Generate saved predictions from reviewed M3 records (network unless --fake)."""
     try:
+        if output.exists():
+            raise ValueError(f"Output already exists: {output}; choose a new path")
         reviews = _load_review_records(review_path)
         gateway = FakeGateway() if fake else OpenAICompatibleGateway()
         predictions = predict_review_records(reviews, gateway)
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(
-            json.dumps([r.model_dump() for r in predictions], indent=2) + "\n"
-        )
+        with output.open("x") as destination:
+            destination.write(
+                json.dumps([r.model_dump() for r in predictions], indent=2) + "\n"
+            )
     except (OSError, ValueError, KeyError) as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1)
@@ -87,11 +90,14 @@ def predict(
 def extract(report_path: str, output: Path = typer.Option(..., "--output", "-o")):
     """Create an unlabelled local review queue; never call an LLM."""
     try:
+        if output.exists():
+            raise ValueError(f"Output already exists: {output}; choose a new path")
         records = extract_review_records(report_path)
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(
-            json.dumps([r.model_dump() for r in records], indent=2) + "\n"
-        )
+        with output.open("x") as destination:
+            destination.write(
+                json.dumps([r.model_dump() for r in records], indent=2) + "\n"
+            )
     except (OSError, ValueError) as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1)
