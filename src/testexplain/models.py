@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, model_validator
 
 # The only category values the LLM is allowed to answer with.
 # Literal = "exactly one of these strings, nothing else".
@@ -18,7 +18,9 @@ Category = Literal[
 ]
 
 
-EvidenceSource = Literal["action", "console", "page_error", "stdout", "stderr", "network"]
+EvidenceSource = Literal[
+    "action", "console", "page_error", "stdout", "stderr", "network"
+]
 
 EvidenceProvenance = Literal["trace", "har", "report"]
 
@@ -88,6 +90,7 @@ class FailedAttempt(BaseModel):
 
 class FailureContext(BaseModel):
     """Normalized representation of one failed test, LLM-agnostic."""
+
     test_title: str
     file: str
     status: str  # "failed" | "timedOut"
@@ -109,7 +112,18 @@ class FailureAnalysis(BaseModel):
     suspected_category: Category
     evidence: list[str] = Field(default_factory=list)
     next_steps: list[str] = Field(default_factory=list)
-    confidence: float = Field(ge=0.0, le=1.0) # 0 = guessing, 1 = certain
+    confidence: float = Field(ge=0.0, le=1.0)  # 0 = guessing, 1 = certain
+    severity: int = Field(default=5, ge=1, le=5, strict=True)
     project: str = ""
     retry: int = 0
     flaky: bool = False
+
+    @model_validator(mode="after")
+    def validate_classification_guardrails(self) -> "FailureAnalysis":
+        if self.suspected_category == "unknown" and self.severity != 5:
+            raise ValueError("unknown analyses must use severity 5")
+        if self.suspected_category != "unknown" and not any(
+            item.strip() for item in self.evidence
+        ):
+            raise ValueError("non-unknown analyses require specific evidence")
+        return self

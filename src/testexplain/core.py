@@ -74,11 +74,16 @@ no markdown fences, no text before or after it -- with exactly these keys:
 
 - "summary": a 1-2 sentence plain-English explanation of the failure
 - "suspected_category": exactly one of {_CATEGORY_LIST}
+- "severity": an integer from 1 (critical) through 5 (minor)
 - "evidence": a list of short quotes from the error output that support
   your verdict (empty list if none)
 - "next_steps": a list of concrete actions the engineer should take,
   most useful first (empty list if none)
-- "confidence": a number between 0.0 and 1.0 for how sure you are"""
+- "confidence": a number between 0.0 and 1.0 for how sure you are
+
+Choose unknown with severity 5 when supplied evidence is insufficient.
+Do not infer absent facts. Every non-unknown category needs at least one
+specific evidence item. Severity is urgency, not confidence."""
 
 
 SECTION_TITLES = {

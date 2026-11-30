@@ -45,6 +45,31 @@ def test_valid_analysis_is_accepted():
     assert len(analysis.evidence) == 2
 
 
+def test_analysis_accepts_priority_severity():
+    assert FailureAnalysis(**make_valid_kwargs(), severity=1).severity == 1
+
+
+@pytest.mark.parametrize("severity", [0, 6, -1, 1.5, True, "1"])
+def test_analysis_rejects_invalid_priority_severity(severity):
+    with pytest.raises(ValidationError):
+        FailureAnalysis(**make_valid_kwargs(), severity=severity)
+
+
+def test_unknown_analysis_requires_minor_priority():
+    kwargs = make_valid_kwargs()
+    kwargs.update(suspected_category="unknown", evidence=[], severity=1)
+    with pytest.raises(ValidationError, match="unknown"):
+        FailureAnalysis(**kwargs)
+
+
+@pytest.mark.parametrize("evidence", [[], [""], ["  "]])
+def test_supported_category_requires_evidence(evidence):
+    kwargs = make_valid_kwargs()
+    kwargs["evidence"] = evidence
+    with pytest.raises(ValidationError, match="evidence"):
+        FailureAnalysis(**kwargs)
+
+
 def test_invented_category_is_rejected():
     kwargs = make_valid_kwargs()
     kwargs["suspected_category"] = "network issue"  # not in the allowed list
@@ -71,6 +96,7 @@ def test_negative_confidence_is_rejected():
 
 def test_evidence_and_next_steps_default_to_empty_lists():
     kwargs = make_valid_kwargs()
+    kwargs["suspected_category"] = "unknown"
     del kwargs["evidence"]
     del kwargs["next_steps"]
 
@@ -208,8 +234,14 @@ def test_evidence_rejects_values_outside_literals(field, value):
 
 
 def test_eventually_passed_reflects_flaky_aggregate_status():
-    assert FailedAttempt(status="failed", aggregate_status="flaky").eventually_passed is True
-    assert FailedAttempt(status="failed", aggregate_status="unexpected").eventually_passed is False
+    assert (
+        FailedAttempt(status="failed", aggregate_status="flaky").eventually_passed
+        is True
+    )
+    assert (
+        FailedAttempt(status="failed", aggregate_status="unexpected").eventually_passed
+        is False
+    )
 
 
 def test_failure_context_remains_backward_compatible():

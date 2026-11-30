@@ -6,10 +6,10 @@ import pytest
 
 from testexplain.core import analyze_input
 from testexplain.core import (
-analyze_report,
-build_prompt,
-generate_analysis,
-parse_analysis,
+    analyze_report,
+    build_prompt,
+    generate_analysis,
+    parse_analysis,
 )
 from testexplain.assembly.assembler import AssembledEvidence, TruncationInfo
 from testexplain.gateway import FakeGateway
@@ -22,6 +22,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "sample_report.json"
 VALID_JSON_REPLY = """{
   "summary": "The login API returned 503, so the page never loaded.",
   "suspected_category": "api outage",
+  "severity": 3,
   "evidence": ["503 Service Unavailable"],
   "next_steps": ["Check auth-service health"],
   "confidence": 0.8
@@ -62,8 +63,14 @@ def test_build_prompt_demands_json_only_response():
 
     # The contract: respond with JSON, nothing else.
     assert "JSON" in prompt
-    for field in ("summary", "suspected_category", "evidence",
-                  "next_steps", "confidence"):
+    for field in (
+        "summary",
+        "suspected_category",
+        "evidence",
+        "next_steps",
+        "confidence",
+        "severity",
+    ):
         assert f'"{field}"' in prompt
 
 
@@ -227,7 +234,9 @@ def _write_attempt_report(path: Path, *, attachments=None, status="flaky") -> Pa
     return path
 
 
-def test_analyze_input_includes_evidence_and_known_attempt_identity(tmp_path, monkeypatch):
+def test_analyze_input_includes_evidence_and_known_attempt_identity(
+    tmp_path, monkeypatch
+):
     report = _write_attempt_report(
         tmp_path / "report.json",
         attachments=[{"name": "run.trace.zip", "path": "run.trace.zip"}],
@@ -240,7 +249,9 @@ def test_analyze_input_includes_evidence_and_known_attempt_identity(tmp_path, mo
         severity=4,
         timestamp_ms=1200,
     )
-    monkeypatch.setattr("testexplain.core.read_trace_actions", lambda path: SourceResult([evidence], []))
+    monkeypatch.setattr(
+        "testexplain.core.read_trace_actions", lambda path: SourceResult([evidence], [])
+    )
     gateway = FakeGateway(response=VALID_JSON_REPLY)
     results = analyze_input(report, gateway)
 

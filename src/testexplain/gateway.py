@@ -26,6 +26,7 @@ class Gateway(Protocol):
 _FAKE_JSON_REPLY = """{
   "summary": "FAKE: test failed because of a timeout.",
   "suspected_category": "flaky",
+  "severity": 3,
   "evidence": ["Timeout 30000ms exceeded"],
   "next_steps": ["Re-run the test", "Check for slow API responses"],
   "confidence": 0.5
