@@ -19,9 +19,11 @@ from testexplain.core import analyze_report
 from testexplain.gateway import FakeGateway, OpenAICompatibleGateway
 from testexplain.ingestion.package import create_bundle
 from testexplain.evaluation import (
+    PredictionRecord,
     ReviewRecord,
     extract_review_records,
     predict_review_records,
+    score_predictions,
 )
 
 # Read .env from the project root into os.environ (no-op if absent),
@@ -38,6 +40,26 @@ def _load_review_records(path: Path) -> list[ReviewRecord]:
     if not isinstance(data, list):
         raise ValueError("Review file must contain a JSON list")
     return [ReviewRecord.model_validate(item) for item in data]
+
+
+def _load_prediction_records(path: Path) -> list[PredictionRecord]:
+    data = json.loads(path.read_text())
+    if not isinstance(data, list):
+        raise ValueError("Prediction file must contain a JSON list")
+    return [PredictionRecord.model_validate(item) for item in data]
+
+
+@m3_app.command()
+def score(review_path: Path, prediction_path: Path):
+    """Print an offline scorecard for saved M3 predictions; never call an LLM."""
+    try:
+        scorecard = score_predictions(
+            _load_review_records(review_path), _load_prediction_records(prediction_path)
+        )
+    except (OSError, ValueError) as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(json.dumps(scorecard, indent=2, sort_keys=True))
 
 
 @m3_app.command()

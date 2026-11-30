@@ -1,6 +1,7 @@
 """Local review contracts and provider-independent classification evaluation."""
 
 from pathlib import Path
+from typing import get_args
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -8,6 +9,7 @@ from testexplain.models import Category
 from testexplain.models import FailureContext
 from testexplain.core import build_prompt, generate_analysis
 from testexplain.gateway import Gateway
+from testexplain.classification import confidence_band
 from testexplain.ingestion.playwright import parse_attempts
 from testexplain.ingestion.package import _read_native_report
 
@@ -129,3 +131,67 @@ def predict_review_records(
             )
         )
     return predictions
+
+
+def score_predictions(
+    reviews: list[ReviewRecord], predictions: list[PredictionRecord]
+) -> dict:
+    """Score saved outputs by ID, without creating a provider or doing I/O."""
+    validate_matching_ids(reviews, predictions)
+    if not reviews:
+        raise ValueError("Review dataset must not be empty")
+    if any(not record.is_labelled for record in reviews):
+        raise ValueError("All review records must be labelled before scoring")
+    by_id = {record.id: record for record in predictions}
+    pairs = [(review, by_id[review.id]) for review in reviews]
+    categories = get_args(Category)
+    matrix = {
+        expected: {predicted: 0 for predicted in categories} for expected in categories
+    }
+    for review, predicted in pairs:
+        matrix[review.expected_category][predicted.suspected_category] += 1
+
+    def ratio(numerator, denominator):
+        return numerator / denominator if denominator else 0.0
+
+    per_category = {}
+    expected_counts = {
+        category: sum(matrix[category].values()) for category in categories
+    }
+    for category in categories:
+        tp = matrix[category][category]
+        precision = ratio(tp, sum(matrix[row][category] for row in categories))
+        recall = ratio(tp, expected_counts[category])
+        per_category[category] = {
+            "precision": precision,
+            "recall": recall,
+            "f1": ratio(2 * precision * recall, precision + recall),
+        }
+    bands = {}
+    for band in ("low", "medium", "high"):
+        selected = [(r, p) for r, p in pairs if confidence_band(p.confidence) == band]
+        bands[band] = {
+            "case_count": len(selected),
+            "average_confidence": ratio(
+                sum(p.confidence for _, p in selected), len(selected)
+            ),
+            "actual_accuracy": ratio(
+                sum(r.expected_category == p.suspected_category for r, p in selected),
+                len(selected),
+            ),
+        }
+    size = len(reviews)
+    return {
+        "dataset_size": size,
+        "accuracy": sum(matrix[c][c] for c in categories) / size,
+        "macro_f1": sum(stats["f1"] for stats in per_category.values())
+        / len(categories),
+        "majority_baseline_accuracy": max(expected_counts.values()) / size,
+        "unknown_rate": sum(p.suspected_category == "unknown" for p in predictions)
+        / size,
+        "severity_mae": sum(abs(r.expected_severity - p.severity) for r, p in pairs)
+        / size,
+        "per_category": per_category,
+        "confusion_matrix": matrix,
+        "confidence_bands": bands,
+    }

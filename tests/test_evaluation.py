@@ -9,6 +9,99 @@ from testexplain.evaluation import extract_review_records
 from testexplain.gateway import FakeGateway
 
 
+def test_score_predictions_reports_categories_priority_and_confidence_bands():
+    from testexplain.evaluation import score_predictions
+
+    reviews = [
+        review_record(),
+        review_record("case-2", expected_category="api outage", expected_severity=1),
+    ]
+    predictions = [
+        prediction("case-2", suspected_category="network", severity=2, confidence=0.6),
+        prediction(confidence=0.9),
+    ]
+    result = score_predictions(reviews, predictions)
+    assert result["dataset_size"] == 2
+    assert (
+        result["accuracy"]
+        == result["majority_baseline_accuracy"]
+        == result["severity_mae"]
+        == 0.5
+    )
+    assert result["macro_f1"] == 0.125
+    assert result["unknown_rate"] == 0.0
+    assert result["per_category"]["automation bug"] == {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+    }
+    assert result["per_category"]["api outage"] == {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+    }
+    assert result["confidence_bands"]["high"] == {
+        "case_count": 1,
+        "average_confidence": 0.9,
+        "actual_accuracy": 1.0,
+    }
+    assert result["confidence_bands"]["medium"]["actual_accuracy"] == 0.0
+    assert result["confidence_bands"]["low"] == {
+        "case_count": 0,
+        "average_confidence": 0.0,
+        "actual_accuracy": 0.0,
+    }
+    assert result["confusion_matrix"]["api outage"]["network"] == 1
+
+
+def test_score_predictions_handles_unknown_and_low_confidence():
+    from testexplain.evaluation import score_predictions
+
+    result = score_predictions(
+        [
+            review_record(
+                expected_category="unknown", expected_unknown=True, expected_severity=5
+            )
+        ],
+        [
+            prediction(
+                suspected_category="unknown", severity=5, evidence=[], confidence=0.2
+            )
+        ],
+    )
+    assert result["unknown_rate"] == result["accuracy"] == 1.0
+    assert result["confidence_bands"]["low"]["actual_accuracy"] == 1.0
+    assert result["per_category"]["api outage"] == {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+    }
+
+
+@pytest.mark.parametrize("kind", ["empty", "unlabelled", "mismatch", "duplicate"])
+def test_score_predictions_rejects_invalid_datasets(kind):
+    from testexplain.evaluation import score_predictions
+
+    reviews, predictions = {
+        "empty": ([], []),
+        "unlabelled": (
+            [
+                ReviewRecord(
+                    id="case-1",
+                    test_title="test",
+                    file="test.ts",
+                    error_message="error",
+                )
+            ],
+            [prediction()],
+        ),
+        "mismatch": ([review_record()], [prediction("extra")]),
+        "duplicate": ([review_record(), review_record()], [prediction(), prediction()]),
+    }[kind]
+    with pytest.raises(ValueError):
+        score_predictions(reviews, predictions)
+
+
 def test_predict_review_records_uses_existing_gateway_pipeline_without_labels():
     from testexplain.evaluation import predict_review_records
 

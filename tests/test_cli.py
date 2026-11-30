@@ -11,6 +11,47 @@ FIXTURE = Path(__file__).parent / "fixtures" / "sample_report.json"
 runner = CliRunner()
 
 
+def test_m3_score_prints_offline_json_scorecard(tmp_path, monkeypatch):
+    def forbidden_gateway(*args, **kwargs):
+        raise AssertionError("Offline scoring must not create a gateway")
+
+    monkeypatch.setattr("testexplain.cli.OpenAICompatibleGateway", forbidden_gateway)
+    review = tmp_path / "review.json"
+    predictions = tmp_path / "predictions.json"
+    review.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "case-1",
+                    "test_title": "checkout submits",
+                    "file": "test.ts",
+                    "error_message": "Expected confirmation",
+                    "expected_category": "automation bug",
+                    "expected_severity": 4,
+                    "expected_unknown": False,
+                    "label_rationale": "Wrong assertion.",
+                }
+            ]
+        )
+    )
+    predictions.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "case-1",
+                    "suspected_category": "automation bug",
+                    "severity": 4,
+                    "confidence": 0.9,
+                    "evidence": ["Expected confirmation"],
+                }
+            ]
+        )
+    )
+    result = runner.invoke(app, ["m3", "score", str(review), str(predictions)])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["accuracy"] == 1.0
+
+
 def test_m3_predict_writes_predictions_with_fake_gateway(tmp_path):
     review = tmp_path / "review.json"
     review.write_text(
