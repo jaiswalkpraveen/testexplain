@@ -6,6 +6,50 @@ from pydantic import ValidationError
 
 from testexplain.evaluation import PredictionRecord, ReviewRecord, validate_matching_ids
 from testexplain.evaluation import extract_review_records
+from testexplain.gateway import FakeGateway
+
+
+def test_predict_review_records_uses_existing_gateway_pipeline_without_labels():
+    from testexplain.evaluation import predict_review_records
+
+    gateway = FakeGateway(
+        response=json.dumps(
+            {
+                "summary": "The assertion expected the wrong value.",
+                "suspected_category": "automation bug",
+                "severity": 4,
+                "evidence": ["Expected payment confirmation"],
+                "next_steps": ["Correct the assertion"],
+                "confidence": 0.9,
+            }
+        )
+    )
+    records = predict_review_records(
+        [review_record(label_rationale="SECRET_LABEL")], gateway
+    )
+    assert records == [prediction(severity=4, confidence=0.9)]
+    assert len(gateway.calls) == 1
+    assert "checkout submits" in gateway.calls[0]
+    assert "SECRET_LABEL" not in gateway.calls[0]
+    assert "expected_category" not in gateway.calls[0]
+
+
+@pytest.mark.parametrize("kind", ["unlabelled", "duplicate", "empty"])
+def test_predict_validates_entire_dataset_before_gateway_call(kind):
+    from testexplain.evaluation import predict_review_records
+
+    unlabelled = ReviewRecord(
+        id="case-2", test_title="test", file="test.ts", error_message="error"
+    )
+    reviews = {
+        "unlabelled": [review_record(), unlabelled],
+        "duplicate": [review_record(), review_record()],
+        "empty": [],
+    }[kind]
+    gateway = FakeGateway()
+    with pytest.raises(ValueError):
+        predict_review_records(reviews, gateway)
+    assert gateway.calls == []
 
 
 def test_extract_review_records_returns_every_unexpected_attempt(tmp_path):

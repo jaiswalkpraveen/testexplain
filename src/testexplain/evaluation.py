@@ -5,6 +5,9 @@ from pathlib import Path
 from pydantic import BaseModel, Field, model_validator
 
 from testexplain.models import Category
+from testexplain.models import FailureContext
+from testexplain.core import build_prompt, generate_analysis
+from testexplain.gateway import Gateway
 from testexplain.ingestion.playwright import parse_attempts
 from testexplain.ingestion.package import _read_native_report
 
@@ -93,3 +96,36 @@ def validate_matching_ids(
         raise ValueError("Prediction IDs must be unique")
     if set(review_ids) != set(prediction_ids):
         raise ValueError("Review and prediction IDs must match exactly")
+
+
+def predict_review_records(
+    reviews: list[ReviewRecord], gateway: Gateway
+) -> list[PredictionRecord]:
+    if not reviews:
+        raise ValueError("Review dataset must not be empty")
+    if len({record.id for record in reviews}) != len(reviews):
+        raise ValueError("Review IDs must be unique")
+    if any(not record.is_labelled for record in reviews):
+        raise ValueError("All review records must be labelled before prediction")
+    predictions = []
+    for record in reviews:
+        context = FailureContext(
+            test_title=record.test_title,
+            file=record.file,
+            status="failed",
+            error_message=record.error_message,
+            error_stack=record.error_stack,
+        )
+        analysis = generate_analysis(
+            gateway, build_prompt(context), test_title=record.test_title
+        )
+        predictions.append(
+            PredictionRecord(
+                id=record.id,
+                suspected_category=analysis.suspected_category,
+                severity=analysis.severity,
+                confidence=analysis.confidence,
+                evidence=analysis.evidence,
+            )
+        )
+    return predictions

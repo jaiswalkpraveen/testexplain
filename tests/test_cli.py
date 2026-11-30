@@ -11,6 +11,44 @@ FIXTURE = Path(__file__).parent / "fixtures" / "sample_report.json"
 runner = CliRunner()
 
 
+def test_m3_predict_writes_predictions_with_fake_gateway(tmp_path):
+    review = tmp_path / "review.json"
+    review.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "case-1",
+                    "test_title": "checkout submits",
+                    "file": "tests/checkout.spec.ts",
+                    "error_message": "Expected confirmation",
+                    "expected_category": "automation bug",
+                    "expected_severity": 4,
+                    "expected_unknown": False,
+                    "label_rationale": "The assertion is wrong.",
+                }
+            ]
+        )
+    )
+    output = tmp_path / "nested" / "predictions.json"
+    result = runner.invoke(
+        app, ["m3", "predict", str(review), "--output", str(output), "--fake"]
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(output.read_text())[0]["id"] == "case-1"
+
+
+def test_m3_predict_rejects_non_list_review_file(tmp_path):
+    review = tmp_path / "review.json"
+    review.write_text("{}")
+    output = tmp_path / "predictions.json"
+    result = runner.invoke(
+        app, ["m3", "predict", str(review), "--output", str(output), "--fake"]
+    )
+    assert result.exit_code == 1
+    assert "JSON list" in result.output
+    assert not output.exists()
+
+
 def test_m3_extract_writes_unlabelled_review_queue(tmp_path):
     report = write_report(tmp_path / "report.json", "missing.trace.zip")
     output = tmp_path / "nested" / "review.json"
