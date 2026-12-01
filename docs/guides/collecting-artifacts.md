@@ -206,8 +206,8 @@ ablation before uploading a real artifact:
 
 The server demo key is limited to 10 requests per client per hour. A `429`
 response means the demo budget is exhausted; wait for the window to reset or
-use a named BYOK provider. Review the portal deployment instructions in the
-repository README before making the URL public, including the provider spending
+use a named BYOK provider. Review the [portal deployment instructions](deployment.md)
+before making the URL public, including the provider spending
 cap and `TRUSTED_PROXY_IPS` configuration.
 
 ## Troubleshooting
