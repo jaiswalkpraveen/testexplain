@@ -4,11 +4,6 @@
 
 [Open portal](https://testexplain.onrender.com) · [Run locally](#quick-start) · [Documentation](#documentation)
 
-> **Demo status · 2026-12-01:** hosted report inspection and dry runs return
-> HTTP 200. Server-funded AI analysis currently returns HTTP 500; the cause is under
-> investigation. Use inspection or dry run to explore the workflow, not the
-> sample-analysis buttons, which call the server's model.
-
 ## From failure to next action
 
 ```mermaid

@@ -71,14 +71,13 @@ def test_render_requires_explicit_trusted_proxy_configuration():
     assert env_vars["TRUSTED_PROXY_IPS"]["sync"] is False
 
 
-def test_render_prompts_for_credentials_and_defaults_the_model():
-    env_vars = {
-        variable["key"]: variable for variable in render_service()["envVars"]
-    }
+def test_render_requires_an_explicit_provider_and_authorized_model():
+    env_vars = {variable["key"]: variable for variable in render_service()["envVars"]}
 
     assert env_vars["LLM_BASE_URL"]["sync"] is False
     assert env_vars["LLM_API_KEY"]["sync"] is False
-    assert env_vars["LLM_MODEL"]["value"] == "gateframe/gemini-2.5-flash"
+    assert env_vars["LLM_MODEL"]["sync"] is False
+    assert "value" not in env_vars["LLM_MODEL"]
 
 
 def test_asgi_app_imports():

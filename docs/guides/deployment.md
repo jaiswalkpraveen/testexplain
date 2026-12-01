@@ -10,9 +10,18 @@ and fake analysis were reachable. Inspection and fake analysis returned HTTP
 trace/HAR bundle. The latest deployment was recorded as successful by Render,
 but that does **not** establish a working model integration.
 
-The exact cause remains unconfirmed. The public response is only `Internal
-Server Error`; authenticated Render runtime logs are needed to find the
-traceback. Do not treat dry-run success as a fix for real AI analysis.
+Authenticated runtime logs confirmed that the configured model was rejected
+by the provider with `403 model_not_allowed`: the server token does not have
+access to that model. A minimal request to the alternative model listed for
+the token also returned an upstream gateway error. No working model route has
+been verified for that token. The service owner must configure a healthy,
+authorized model/key pair; changing an HTTP status does not restore AI service.
+
+The API now translates provider SDK failures into safe JSON errors: `502` for
+authentication, permission, quota, connection, and other upstream failures;
+`504` for timeouts. Responses omit raw provider details and credentials. This
+behavior requires deployment of the updated code. Do not treat inspection or
+dry-run success as proof that real AI analysis is working.
 
 ## Deploy
 
@@ -21,6 +30,8 @@ traceback. Do not treat dry-run success as a fix for real AI analysis.
 2. Set `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` in the service environment.
    Use an endpoint and model available to the provider account. Never commit
    the key or include it in logs or screenshots.
+   The Blueprint deliberately has no model default: verify a minimal completion
+   with that exact endpoint/key/model combination before enabling demo analysis.
 3. Apply a provider-side spending cap before enabling server-funded demo mode.
 4. Set `TRUSTED_PROXY_IPS` to the immediate ingress addresses observed for this
    service, comma-separated. Only those peers may supply the forwarded client
@@ -53,10 +64,11 @@ Never use private reports to debug hosting without a separate privacy review.
 | `422` demo not configured | All three `LLM_*` variables are nonblank in the running service |
 | `429` demo limit | Wait for the quota window; use a supported BYOK provider if appropriate |
 | `413` upload rejected | 10 MiB JSON body / 50 MiB ZIP file transport limits |
+| `502` provider permission error | Ensure the token is authorized for the exact configured model; a model listing alone does not prove completion requests work |
+| `502` provider unavailable/unreachable | Provider service health, endpoint connectivity, and upstream routing |
+| `504` provider timed out | Provider latency and availability; try later |
 | Inspection/fake succeeds but real analysis is `500` | Runtime traceback around the request; identify whether gateway construction, provider call, or response validation failed |
 
-Missing credentials, an unavailable endpoint, rejected authentication, a model
-identifier, or invalid model output are possible failure classes—not confirmed
-explanations of the current incident. Inspect the traceback before changing
-configuration. Remove tokens, request content, and private URLs before sharing
+Other failures can include missing configuration or invalid model output.
+Inspect the traceback before changing configuration. Remove tokens, request content, and private URLs before sharing
 diagnostics. Never publish full environment dumps or provider exception bodies.

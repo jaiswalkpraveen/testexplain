@@ -18,6 +18,8 @@ import time
 import zipfile
 from pathlib import Path
 
+import anthropic
+import openai
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -34,6 +36,37 @@ from testexplain.models import FailureAnalysis
 load_dotenv()
 
 app = FastAPI(title="testExplain", description="Explain why your tests failed.")
+
+
+@app.exception_handler(openai.APIError)
+@app.exception_handler(anthropic.APIError)
+async def provider_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Expose recovery guidance, never raw provider bodies or credentials."""
+    status_code = 502
+    if isinstance(exc, (openai.APITimeoutError, anthropic.APITimeoutError)):
+        status_code = 504
+        detail = "AI provider timed out. Try again later."
+    elif isinstance(exc, (openai.APIConnectionError, anthropic.APIConnectionError)):
+        detail = "AI provider is unreachable. Check the provider connection or try again later."
+    else:
+        upstream_status = getattr(exc, "status_code", None)
+        if upstream_status == 401:
+            detail = (
+                "AI provider rejected the credentials. Check the configured API key."
+            )
+        elif upstream_status == 403:
+            detail = (
+                "AI provider denied permission for this request. Check that the API key "
+                "has access to the configured model. For demo mode, contact the service owner."
+            )
+        elif upstream_status == 429:
+            detail = "AI provider rate limit or quota reached. Check provider quota or try again later."
+        elif upstream_status is not None and 400 <= upstream_status < 500:
+            detail = "AI provider rejected the request. Check the model and provider configuration."
+        else:
+            detail = "AI provider is unavailable. Try again later or contact the service owner."
+    return JSONResponse(status_code=status_code, content={"detail": detail})
+
 
 MAX_BUNDLE_UPLOAD_BYTES = 50 * 1024 * 1024
 MAX_REPORT_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -290,22 +323,22 @@ class AnalyzeRequest(BaseModel):
 
 
 class InspectedAttempt(BaseModel):
- id: str
- test_title: str
- file: str
- project: str
- retry: int
- flaky: bool
- status: str
- error_message: str
- error_stack: str
+    id: str
+    test_title: str
+    file: str
+    project: str
+    retry: int
+    flaky: bool
+    status: str
+    error_message: str
+    error_stack: str
 
 
 class InspectionResponse(BaseModel):
- failed_attempt_count: int
- report_error_count: int
- warnings: list[str]
- attempts: list[InspectedAttempt]
+    failed_attempt_count: int
+    report_error_count: int
+    warnings: list[str]
+    attempts: list[InspectedAttempt]
 
 
 class InspectRequest(BaseModel):
