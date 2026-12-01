@@ -4,7 +4,7 @@
 
 An AI-assisted triage tool for QA engineers, built milestone-by-milestone with plain Python, validated outputs, and swappable LLM providers.
 
-[Try the demo](https://testexplain.onrender.com) · [Quick start](#quick-start) · [Evaluate failures](#m3---evaluate-real-playwright-failures) · [Artifact guide](docs/guides/collecting-artifacts.md)
+[Try the demo](https://testexplain.onrender.com) · [Quick start](#quick-start) · [Evaluate failures](#m3---evaluate-real-playwright-failures) · [Artifact guide](docs/guides/collecting-artifacts.md) · [Real-report validation](docs/guides/real-report-validation.md)
 
 ## Where we are → where we are going
 
@@ -66,6 +66,23 @@ guarantee the diagnosis is true.
 > metadata, error messages, and stacks still require human review before model
 > transmission. Generic URL path segments and locator arguments remain known
 > redaction limitations.
+
+### Try your own report
+
+```text
+npx playwright test --reporter=json > playwright-report.json
+ │
+ ▼
+Portal: Inspect report (no AI) → review privacy → Dry run or AI analysis → download JSON
+```
+
+The portal's **Inspect** step parses failures without a model, key, or demo
+quota. Dry run exercises the whole flow offline with clearly labelled
+placeholder verdicts; real AI analysis requires your consent and either the
+server demo key or your own provider key. This path was verified against a
+real QA repository report containing four genuine HTTP 302 failures — real
+input, real rendering, but **not** a real-model accuracy result. Follow the
+[real-report validation guide](docs/guides/real-report-validation.md).
 
 <details>
 <summary><strong>Milestone history and implementation detail (M0–M2)</strong></summary>

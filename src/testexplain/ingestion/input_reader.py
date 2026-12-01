@@ -23,6 +23,7 @@ class InvalidBundleError(ValueError):
 
 class LoadedInput(BaseModel):
     attempts: list[FailedAttempt]
+    report_error_count: int = 0
     artifact_dir: Path | None
     warnings: list[str] = Field(default_factory=list)
     allow_external_absolute_paths: bool = Field(default=False, exclude=True)
@@ -67,12 +68,16 @@ def resolve_attachment_path(
             _warning(attachment, "has no path", warnings)
         return None
     if artifact_dir is None:
-        _warning(attachment, "cannot be resolved without an artifact directory", warnings)
+        _warning(
+            attachment, "cannot be resolved without an artifact directory", warnings
+        )
         return None
 
     base = artifact_dir.resolve()
     supplied = Path(attachment.path)
-    candidate = supplied.resolve() if supplied.is_absolute() else (base / supplied).resolve()
+    candidate = (
+        supplied.resolve() if supplied.is_absolute() else (base / supplied).resolve()
+    )
     try:
         candidate.relative_to(base)
     except ValueError:
@@ -163,6 +168,7 @@ def _load_zip(path: Path) -> LoadedInput:
             )
         loaded = LoadedInput(
             attempts=parse_attempts(report_paths[0]),
+            report_error_count=len(_report_errors(_read_json_object(report_paths[0]))),
             artifact_dir=extraction_dir,
         )
         loaded._temporary_directory = temporary_directory
@@ -178,6 +184,13 @@ def _read_json_object(path: Path) -> dict | None:
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def _report_errors(report: dict) -> list:
+    errors = report.get("errors")
+    if not isinstance(errors, list):
+        raise ValueError("Playwright report errors must be a list")
+    return errors
 
 
 def _is_playwright_report(path: Path) -> bool:

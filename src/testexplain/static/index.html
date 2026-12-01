@@ -92,16 +92,34 @@ select { padding: .5rem .65rem; border: 1px solid #d0d5dd; border-radius: 6px; f
 .sample-btn:disabled { opacity: .5; cursor: not-allowed; }
 .sample-note { font-size: .78rem; color: #6b7280; margin-top: .5rem; }
 .demo-note { font-size: .78rem; color: #92400e; background: #fef3c7; border-radius: 6px; padding: .5rem .75rem; margin-top: .5rem; }
+.steps { display: flex; flex-wrap: wrap; gap: .6rem; padding: 0; list-style: none; margin: 1rem 0; }
+.steps li { flex: 1; min-width: 140px; background: #eef2ff; border-radius: 6px; padding: .6rem; color: #3730a3; }
+pre { overflow-x: auto; background: #f3f4f6; padding: .75rem; border-radius: 6px; font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.secondary { padding: .6rem .9rem; border: 1px solid #6366f1; border-radius: 6px; background: white; color: #4338ca; cursor: pointer; }
+.secondary:disabled { opacity: .5; cursor: not-allowed; }
+.consent { display: flex; gap: .5rem; align-items: flex-start; margin-top: 1rem; }
+.consent input { width: auto; margin-top: .25rem; }
+.meta { flex-wrap: wrap; }
+[hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <div class="container">
     <h1>testExplain</h1>
-    <p class="subtitle">Upload a Playwright JSON report or failure bundle and get AI-powered failure analysis.</p>
+<p class="subtitle">Upload a Playwright JSON report or failure bundle and get AI-powered failure analysis.</p>
+
+<div class="card">
+<h2>Test your own real report</h2>
+<ol class="steps"><li>1. Export native JSON</li><li>2. Inspect failures — no AI</li><li>3. Review privacy, then analyze</li></ol>
+<p class="sample-note">Run this in your Playwright repository. A failing test command still writes the report. Upload the generated <code>playwright-report.json</code> below.</p>
+<pre>npx playwright test --reporter=json &gt; playwright-report.json</pre>
+<p class="sample-note">Use your normal environment and test filters. HTML, CTRF and Monocart reports are not native Playwright JSON. For richer evidence, package attached trace/HAR files with <code>testexplain bundle playwright-report.json -o bundle.zip</code>.</p>
+<p class="demo-note">Inspection sends the file to this TestExplain server, not an LLM. Before uploading private data, sanitize it or run this app locally. Before AI analysis, review titles, paths, messages, stacks and artifacts for secrets. Automatic artifact redaction is not complete report sanitization.</p>
+</div>
 
     <div class="card">
       <h2>Try a sample — same failure, more evidence</h2>
-      <p class="sample-note">Each button analyzes the same checkout failure with a different evidence bundle. Compare how the explanation changes as trace and HAR evidence is added.</p>
+<p class="sample-note">These synthetic examples are not real incidents or accuracy evidence. Each button analyzes the same checkout failure with a different evidence bundle. Compare how the explanation changes as trace and HAR evidence is added.</p>
       <div class="sample-row">
         <button type="button" class="sample-btn" data-sample="/samples/checkout-report.json" data-kind="report" data-label="Report only">Report only</button>
         <button type="button" class="sample-btn" data-sample="/samples/checkout-trace.zip" data-kind="bundle" data-label="Report + trace">Report + trace</button>
@@ -118,7 +136,8 @@ select { padding: .5rem .65rem; border: 1px solid #d0d5dd; border-radius: 6px; f
           <div>
             <label for="provider">Provider</label>
             <select id="provider">
-              <option value="demo" selected>Demo (server key)</option>
+<option value="demo" selected>Demo (server key)</option>
+<option value="fake">Dry run (no key, no AI)</option>
               <option value="openai">OpenAI</option>
               <option value="anthropic">Anthropic</option>
               <option value="openrouter">OpenRouter</option>
@@ -152,6 +171,10 @@ select { padding: .5rem .65rem; border: 1px solid #d0d5dd; border-radius: 6px; f
 <input type="file" id="zipInput" accept=".zip">
 </label>
 <span id="zipName" style="font-size:.8rem;color:#666;margin-left:.5rem;"></span>
+<p class="sample-note">JSON: up to 10 MiB request size. Bundle ZIP: up to 50 MiB. Report-only uploads cannot supply files from your computer's attachment paths.</p>
+<button type="button" id="inspectBtn" class="secondary">Inspect report (no AI)</button>
+<div id="inspection" aria-live="polite"></div>
+<label class="consent"><input type="checkbox" id="privacyConsent">I reviewed this input for sensitive data and authorize sending it to the selected AI provider. Not needed for a dry run.</label>
 </div>
 
     <button type="submit" id="submitBtn">
@@ -160,8 +183,9 @@ select { padding: .5rem .65rem; border: 1px solid #d0d5dd; border-radius: 6px; f
     </button>
   </form>
 
-  <div id="error" class="error"></div>
-  <div id="results"></div>
+<div id="error" class="error" role="alert"></div>
+<button type="button" id="downloadBtn" class="secondary" hidden>Download results JSON</button>
+<div id="results" aria-live="polite"></div>
 </div>
 
 <script>
@@ -177,6 +201,12 @@ const submitBtn = document.getElementById("submitBtn");
 const providerSelect = document.getElementById("provider");
 const apiKeyInput = document.getElementById("apiKey");
 const modelInput = document.getElementById("model");
+const inspectBtn = document.getElementById("inspectBtn");
+const inspectionDiv = document.getElementById("inspection");
+const privacyConsent = document.getElementById("privacyConsent");
+const downloadBtn = document.getElementById("downloadBtn");
+let inspectedInput = null;
+let savedResults = null;
 
 let selectedZip = null;
 let pendingJsonRead = false;
@@ -188,6 +218,17 @@ const MAX_BUNDLE_BYTES = 50 * 1024 * 1024;
 // Generation counter: a stale FileReader callback must not repopulate the
 // textarea after the user has switched to a ZIP (or a newer JSON file).
 let readToken = 0;
+
+function invalidateInspection() {
+  inspectedInput = null;
+  inspectionDiv.textContent = "";
+  privacyConsent.checked = false;
+  resultsDiv.textContent = "";
+  savedResults = null;
+  downloadBtn.hidden = true;
+}
+
+function currentInput() { return selectedZip || reportText.value; }
 
 function clearZipSelection() {
 selectedZip = null;
@@ -205,6 +246,7 @@ function finishJsonRead(token) {
 fileInput.addEventListener("change", () => {
 const file = fileInput.files[0];
 if (file) {
+invalidateInspection();
  clearZipSelection();
  fileName.textContent = file.name;
  reportText.value = "";
@@ -220,6 +262,7 @@ if (file) {
 });
 
 reportText.addEventListener("input", () => {
+invalidateInspection();
   readToken++; // manual edits invalidate any pending file read
   pendingJsonRead = false;
   syncAnalysisControls();
@@ -229,6 +272,7 @@ reportText.addEventListener("input", () => {
 zipInput.addEventListener("change", () => {
 const file = zipInput.files[0];
 if (file) {
+invalidateInspection();
     readToken++; // invalidate any pending JSON read
     pendingJsonRead = false;
     syncAnalysisControls();
@@ -252,17 +296,58 @@ async function responseError(res) {
  return `Server error (${res.status})`;
 }
 
+inspectBtn.addEventListener("click", async () => {
+  if (analysisBusy || pendingJsonRead) return;
+  errorDiv.textContent = "";
+  const input = currentInput();
+  if (!input || (typeof input === "string" && !input.trim())) {
+    errorDiv.textContent = "Choose a native Playwright JSON report or bundle first.";
+    return;
+  }
+  setAnalysisBusy(true);
+  try {
+    let res;
+    if (selectedZip) {
+      if (selectedZip.size > MAX_BUNDLE_BYTES) throw new Error("Bundle ZIP exceeds the 50 MiB upload limit.");
+      const body = new FormData();
+      body.append("bundle", selectedZip);
+      res = await fetch("/inspect-bundle", { method: "POST", body });
+    } else {
+      res = await fetch("/inspect", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({report: input}) });
+    }
+    if (!res.ok) throw new Error(await responseError(res));
+    const data = await res.json();
+    if (input !== currentInput()) return;
+    inspectedInput = input;
+    inspectionDiv.innerHTML = `<h3>${data.failed_attempt_count} failed attempts · ${data.report_error_count} run-level errors</h3>
+      <p class="sample-note">No AI called. Retries are separate attempts, not independent incidents. Zero failures does not prove all tests passed: tests may be skipped, interrupted, or blocked by setup.</p>` +
+      data.attempts.map(a => `<details><summary>${esc(a.test_title)} · ${esc(a.project || "default project")} · retry ${a.retry}${a.flaky ? " · passed on retry" : ""}</summary><pre>${esc(a.file)}\n${esc(a.error_message)}\n${esc(a.error_stack)}</pre></details>`).join("");
+  } catch (err) {
+    if (input === currentInput()) { inspectedInput = null; inspectionDiv.textContent = ""; errorDiv.textContent = err.message; }
+  } finally { setAnalysisBusy(false); }
+});
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (analysisBusy) return;
-  if (pendingJsonRead) {
+if (pendingJsonRead) {
  errorDiv.textContent = "Wait for the JSON file to finish loading.";
- return;
- }
-  errorDiv.textContent = "";
-  resultsDiv.innerHTML = "";
-  submitBtn.classList.add("loading");
-  setAnalysisBusy(true);
+return;
+}
+if (inspectedInput === null || inspectedInput !== currentInput()) {
+  errorDiv.textContent = "Inspect this report before analysis.";
+  return;
+}
+if (providerSelect.value !== "fake" && !privacyConsent.checked) {
+  errorDiv.textContent = "Review the input and confirm permission to send it to the selected AI provider.";
+  return;
+}
+errorDiv.textContent = "";
+resultsDiv.innerHTML = "";
+savedResults = null;
+downloadBtn.hidden = true;
+submitBtn.classList.add("loading");
+setAnalysisBusy(true);
 
 try {
 let res;
@@ -293,7 +378,7 @@ if (!report.trim()) { throw new Error("Paste or upload a Playwright JSON report,
       });
     }
 
-    await renderResponse(res);
+await renderResponse(res, null, providerSelect.value === "fake");
 } catch (err) {
     errorDiv.textContent = err.message;
   } finally {
@@ -311,7 +396,8 @@ function listBlock(label, items) {
 // Provider config: "demo" uses the server's rate-limited key; other values are
 // named providers mapped to fixed trusted endpoints by the server.
 function llmConfig() {
-  const provider = providerSelect.value;
+const provider = providerSelect.value;
+if (provider === "fake") return { fake: true };
   if (provider === "demo") return { demo: true };
   return {
     provider,
@@ -321,7 +407,8 @@ function llmConfig() {
 }
 
 providerSelect.addEventListener("change", () => {
-  const demo = providerSelect.value === "demo";
+privacyConsent.checked = false;
+const demo = ["demo", "fake"].includes(providerSelect.value);
   apiKeyInput.disabled = demo;
   modelInput.disabled = demo;
   apiKeyInput.required = !demo;
@@ -337,10 +424,12 @@ async function runSample(btn) {
 if (analysisBusy) return;
   const path = btn.dataset.sample;
   const kind = btn.dataset.kind;
-  const label = btn.dataset.label;
-  errorDiv.textContent = "";
-  resultsDiv.innerHTML = "";
-  setAnalysisBusy(true);
+const label = btn.dataset.label;
+errorDiv.textContent = "";
+resultsDiv.innerHTML = "";
+savedResults = null;
+downloadBtn.hidden = true;
+setAnalysisBusy(true);
   btn.textContent = `Running ${label}...`;
   try {
     let res;
@@ -382,36 +471,61 @@ async function fetchSample(path, label) {
 // Shared busy state: a sample run and a manual submission must never overlap,
 // because both write to the same results and error areas.
 function setAnalysisBusy(busy) {
-  setSamplesDisabled(busy);
-  submitBtn.disabled = busy || pendingJsonRead;
+analysisBusy = busy;
+setSamplesDisabled(busy);
+syncAnalysisControls();
+}
+
+function syncAnalysisControls() {
+submitBtn.disabled = analysisBusy || pendingJsonRead;
+inspectBtn.disabled = analysisBusy || pendingJsonRead;
+for (const control of [fileInput, zipInput, reportText, providerSelect, privacyConsent]) control.disabled = analysisBusy;
+const noKey = ["demo", "fake"].includes(providerSelect.value);
+apiKeyInput.disabled = analysisBusy || noKey;
+modelInput.disabled = analysisBusy || noKey;
 }
 
 document.querySelectorAll(".sample-btn").forEach((btn) => {
   btn.addEventListener("click", () => runSample(btn));
 });
 
-async function renderResponse(res, label) {
+downloadBtn.addEventListener("click", () => {
+  if (!savedResults) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(savedResults, null, 2)], {type: "application/json"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "testexplain-results.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+async function renderResponse(res, label, fake = false) {
   if (!res.ok) {
     const detail = await responseError(res);
     const prefix = label ? `${label}: ` : "";
     throw new Error(`${prefix}${detail}`);
   }
-  const data = await res.json();
-  if (!Array.isArray(data)) { throw new Error(`Unexpected response from server (${res.status}).`); }
-  if (!data.length) {
-    resultsDiv.innerHTML = `<div class="card">${label ? esc(label) + ": " : ""}No failed tests found. All tests passed!</div>`;
+const data = await res.json();
+if (!Array.isArray(data)) { throw new Error(`Unexpected response from server (${res.status}).`); }
+savedResults = { mode: fake ? "dry-run" : "ai", results: data };
+downloadBtn.hidden = false;
+const modeNote = fake ? '<div class="demo-note">Dry run — not an AI diagnosis. Placeholder verdicts only; no model was called.</div>' : '<div class="demo-note">AI suggestions, not verified root causes. Confidence is model-reported, not measured accuracy.</div>';
+if (!data.length) {
+resultsDiv.innerHTML = modeNote + `<div class="card">${label ? esc(label) + ": " : ""}No unexpected failed or timed-out attempts found. This does not prove all tests passed; check skipped tests and run-level errors.</div>`;
     return;
   }
-  resultsDiv.innerHTML = (label ? `<div class="card"><strong>${esc(label)}</strong></div>` : "") + data.map((a) => {
-    const cat = a.suspected_category.replace(/\s+/g, "-");
-    const conf = (a.confidence * 100).toFixed(0);
-    return `
-      <div class="result-card">
-        <h3>${esc(a.test_title)}</h3>
-        <div class="meta">
-          <span class="badge badge-${cat}">${esc(a.suspected_category)}</span>
-          <span class="confidence">${conf}% confidence</span>
-        </div>
+resultsDiv.innerHTML = modeNote + (label ? `<div class="card"><strong>${esc(label)}</strong></div>` : "") + data.map((a) => {
+const cat = a.suspected_category.replace(/\s+/g, "-");
+const conf = (a.confidence * 100).toFixed(0);
+return `
+<div class="result-card">
+<h3>${esc(a.test_title)}</h3>
+<div class="meta">
+<span class="badge badge-${cat}">${esc(a.suspected_category)}</span>
+<span class="confidence">${conf}% confidence</span>
+<span class="badge">Priority ${esc(String(a.severity))} / 5</span>
+<span>${esc(a.project || "default project")} · retry ${esc(String(a.retry))}${a.flaky ? " · passed on retry" : ""}</span>
+</div>
         <div class="summary">${esc(a.summary)}</div>
         ${listBlock("Evidence", a.evidence)}
         ${listBlock("Next steps", a.next_steps)}

@@ -8,3 +8,4 @@ dist/
 AGENTS.md
 .local/
 .superpowers/
+test-results/

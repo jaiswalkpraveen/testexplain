@@ -28,6 +28,7 @@ from testexplain.core import analyze_loaded_input, analyze_report
 from testexplain.gateway import AnthropicGateway, FakeGateway, OpenAICompatibleGateway
 from testexplain.ingestion.input_reader import InvalidBundleError, load_input
 from testexplain.ingestion.playwright import parse_attempts
+from testexplain.ingestion.package import _read_native_report
 from testexplain.models import FailureAnalysis
 
 load_dotenv()
@@ -41,6 +42,11 @@ MAX_MULTIPART_OVERHEAD_BYTES = 1024 * 1024
 MAX_BUNDLE_REQUEST_BYTES = MAX_BUNDLE_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES
 UPLOAD_CHUNK_BYTES = 1024 * 1024
 UPLOAD_LIMITS = {
+    "/inspect": (MAX_REPORT_UPLOAD_BYTES, "Report upload exceeds 10 MiB limit."),
+    "/inspect-bundle": (
+        MAX_BUNDLE_REQUEST_BYTES,
+        "Bundle upload exceeds 50 MiB limit.",
+    ),
     "/analyze": (MAX_REPORT_UPLOAD_BYTES, "Report upload exceeds 10 MiB limit."),
     "/analyze-bundle": (
         MAX_BUNDLE_REQUEST_BYTES,
@@ -85,7 +91,9 @@ class UploadSizeLimitMiddleware:
         headers = dict(scope["headers"])
         declared_length = headers.get(b"content-length", b"").decode()
         if declared_length.isdigit() and int(declared_length) > max_bytes:
-            await JSONResponse(status_code=413, content={"detail": detail})(scope, receive, send)
+            await JSONResponse(status_code=413, content={"detail": detail})(
+                scope, receive, send
+            )
             return
 
         received_bytes = 0
@@ -102,7 +110,9 @@ class UploadSizeLimitMiddleware:
         try:
             await self.app(scope, limited_receive, send)
         except _UploadTooLarge:
-            await JSONResponse(status_code=413, content={"detail": detail})(scope, receive, send)
+            await JSONResponse(status_code=413, content={"detail": detail})(
+                scope, receive, send
+            )
 
 
 app.add_middleware(UploadSizeLimitMiddleware)
@@ -240,6 +250,7 @@ def _gateway_for_request(
 # Legacy GET endpoint — local file path, mostly for development
 # ------------------------------------------------------------------
 
+
 @app.get("/analyze", response_model=list[FailureAnalysis])
 def analyze(report_path: str, fake: bool = False) -> list[FailureAnalysis]:
     """Analyze a Playwright report and return an explanation per failure."""
@@ -267,6 +278,7 @@ def analyze(report_path: str, fake: bool = False) -> list[FailureAnalysis]:
 # POST endpoint — bring your own key + report content
 # ------------------------------------------------------------------
 
+
 class AnalyzeRequest(BaseModel):
     report: str
     provider: str | None = None
@@ -275,6 +287,103 @@ class AnalyzeRequest(BaseModel):
     model: str | None = None
     fake: bool = False
     demo: bool = False
+
+
+class InspectedAttempt(BaseModel):
+ id: str
+ test_title: str
+ file: str
+ project: str
+ retry: int
+ flaky: bool
+ status: str
+ error_message: str
+ error_stack: str
+
+
+class InspectionResponse(BaseModel):
+ failed_attempt_count: int
+ report_error_count: int
+ warnings: list[str]
+ attempts: list[InspectedAttempt]
+
+
+class InspectRequest(BaseModel):
+    report: str
+
+
+def _inspection(attempts, report_error_count=0, warnings=()):
+    return {
+        "failed_attempt_count": len(attempts),
+        "report_error_count": report_error_count,
+        "warnings": list(warnings),
+        "attempts": [
+            {
+                "id": attempt.attempt_key,
+                "test_title": attempt.title_path[-1]
+                if attempt.title_path
+                else "(untitled)",
+                "file": attempt.file,
+                "project": attempt.project_name or attempt.project_id,
+                "retry": attempt.retry,
+                "flaky": attempt.eventually_passed,
+                "status": attempt.status,
+                "error_message": attempt.error_message,
+                "error_stack": attempt.error_stack,
+            }
+            for attempt in attempts
+        ],
+    }
+
+
+@app.post("/inspect", response_model=InspectionResponse)
+def inspect_report(body: InspectRequest):
+    """Inspect native report failures without constructing a gateway."""
+    path = _write_tmp_report(body.report)
+    try:
+        try:
+            report = _read_native_report(Path(path))
+            if not isinstance(report["errors"], list):
+                raise ValueError("Report errors must be a list")
+            return _inspection(parse_attempts(path), len(report["errors"]))
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail="Use a native Playwright JSON report, not CTRF or Monocart. "
+                "Generate one with: npx playwright test --reporter=json > playwright-report.json",
+            ) from exc
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
+@app.post("/inspect-bundle", response_model=InspectionResponse)
+async def inspect_bundle(bundle: UploadFile = File(...)):
+    """Safely inspect a bundle without transmitting evidence to a model."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="testexplain-inspect-") as directory:
+            path = Path(directory) / "bundle.zip"
+            size = 0
+            with path.open("wb") as destination:
+                while chunk := await bundle.read(UPLOAD_CHUNK_BYTES):
+                    size += len(chunk)
+                    if size > MAX_BUNDLE_UPLOAD_BYTES:
+                        raise HTTPException(
+                            status_code=413,
+                            detail="Bundle upload exceeds 50 MiB limit.",
+                        )
+                    destination.write(chunk)
+            try:
+                loaded = await run_in_threadpool(load_input, path)
+                try:
+                    return _inspection(
+                        loaded.attempts, loaded.report_error_count, loaded.warnings
+                    )
+                finally:
+                    loaded.cleanup()
+            except (ValueError, TypeError, zipfile.BadZipFile) as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        await bundle.close()
 
 
 @app.post("/analyze", response_model=list[FailureAnalysis])
@@ -387,7 +496,7 @@ async def analyze_bundle(
                     raise HTTPException(
                         status_code=413,
                         detail="Bundle upload exceeds 50 MiB limit.",
-                )
+                    )
                 destination.write(chunk)
 
         try:
@@ -398,7 +507,8 @@ async def analyze_bundle(
         try:
             form_data = await request.form()
             byok_supplied = any(
-                name in form_data for name in ("provider", "api_key", "base_url", "model")
+                name in form_data
+                for name in ("provider", "api_key", "base_url", "model")
             )
             if demo and not fake and not byok_supplied:
                 _validate_demo_environment()
