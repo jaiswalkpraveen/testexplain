@@ -4,6 +4,16 @@
 
 ## Current hosted status
 
+**2026-12-08 update:** after the service owner updated the key and redeployed,
+eight public-synthetic AI requests succeeded in a deliberate verification run.
+Report-only JSON/ZIP, trace, trace/HAR, missing-artifact handling, and a full JSON
+browser download were exercised. The next request hit the documented HTTP 429
+demo quota; the hosted ZIP browser download remains pending. The exact model
+identifier was not independently verified. See the
+[verification record](../milestones/status.md) for scope and limitations.
+
+### Historical incident: 2026-12-01
+
 On **2026-12-01**, the live portal, public sample download, report inspection,
 and fake analysis were reachable. Inspection and fake analysis returned HTTP
 200; real demo analysis returned HTTP 500 for both a report-only sample and a
@@ -13,14 +23,15 @@ but that does **not** establish a working model integration.
 Authenticated runtime logs confirmed that the configured model was rejected
 by the provider with `403 model_not_allowed`: the server token does not have
 access to that model. A minimal request to the alternative model listed for
-the token also returned an upstream gateway error. No working model route has
-been verified for that token. The service owner must configure a healthy,
-authorized model/key pair; changing an HTTP status does not restore AI service.
+the token also returned an upstream gateway error. No working model route had
+been verified for that token at the time. Changing an HTTP status did not
+restore AI service; the later credential update and successful calls are
+recorded separately above.
 
 The API now translates provider SDK failures into safe JSON errors: `502` for
 authentication, permission, quota, connection, and other upstream failures;
 `504` for timeouts. Responses omit raw provider details and credentials. This
-behavior requires deployment of the updated code. Do not treat inspection or
+behavior was deployed in `c3b74da`. Do not treat inspection or
 dry-run success as proof that real AI analysis is working.
 
 ## Deploy

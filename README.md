@@ -103,6 +103,7 @@ accuracy. [Evaluation workflow and status →](docs/guides/evaluation.md)
 - [Evaluating diagnosis quality](docs/guides/evaluation.md)
 - [Render deployment and troubleshooting](docs/guides/deployment.md)
 - Implementation notes: [M0](docs/milestones/M0.md) · [M1](docs/milestones/M1.md) · [M2](docs/milestones/M2.md) · [M3](docs/milestones/M3.md)
+- [Milestone status and verified results](docs/milestones/status.md)
 
 ## Development
 
